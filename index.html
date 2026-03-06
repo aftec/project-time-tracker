@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Project Time Tracker</title>
+
+    <!--
+    ================================================================
+    FIREBASE SDK (Software Development Kit)
+    ================================================================
+    Firebase is Google's free database service. These two script tags
+    load Firebase from the internet (no installation needed).
+    - firebase-app: the core Firebase library
+    - firebase-firestore: the database part we use to store data
+    ================================================================
+    -->
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+
+    <style>
+        /*
+        ================================================================
+        CSS (Cascading Style Sheets) — controls how the page looks
+        ================================================================
+        */
+
+        /* Custom colour variables — define once, use everywhere */
+        :root {
+            --bg: #1a1a2e;          /* dark navy background */
+            --surface: #16213e;     /* slightly lighter surface */
+            --accent: #0f3460;      /* card background colour */
+            --highlight: #e94560;   /* red accent (active timer, buttons) */
+            --text: #eaeaea;        /* main text colour */
+            --text-muted: #888;     /* dimmed text */
+            --success: #4caf50;     /* green (Start button) */
+            --border: #2a2a4a;      /* subtle border colour */
+        }
+
+        /* Reset default browser spacing */
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 20px;
+            max-width: 600px;      /* keeps it readable on desktop */
+            margin: 0 auto;        /* centres it horizontally */
+        }
+
+        h1 {
+            text-align: center;
+            font-size: 1.5rem;
+            margin-bottom: 6px;
+            color: var(--highlight);
+        }
+
+        .date-display {
+            text-align: center;
+            color: var(--text-muted);
+            margin-bottom: 20px;
+            font-size: 0.9rem;
+        }
+
+        /* ---- Active timer banner ---- */
+        /* This red bar appears at the top when a project timer is running */
+        #active-banner {
+            background: var(--highlight);
+            color: white;
+            padding: 14px 16px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            display: none;          /* hidden by default */
+            text-align: center;
+        }
+
+        #active-banner .banner-project { font-weight: bold; font-size: 1.1rem; }
+        #active-banner .banner-elapsed {
+            font-size: 1.5rem;
+            font-family: monospace;
+            margin: 6px 0;
+            letter-spacing: 2px;
+        }
+
+        /* ---- Section containers ---- */
+        .section {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+
+        .section h2 {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            margin-bottom: 14px;
+        }
+
+        /* ---- Project cards ---- */
+        .project-card {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: var(--accent);
+            border-radius: 8px;
+            padding: 12px 14px;
+            margin-bottom: 10px;
+            border: 2px solid transparent;
+        }
+
+        /* Active project gets a coloured border */
+        .project-card.is-active { border-color: var(--highlight); }
+
+        .color-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        .project-label { flex: 1; font-weight: 500; }
+
+        .project-today {
+            font-family: monospace;
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            min-width: 55px;
+            text-align: right;
+        }
+
+        /* ---- Buttons ---- */
+        button {
+            cursor: pointer;
+            border: none;
+            border-radius: 6px;
+            padding: 8px 14px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            transition: opacity 0.15s;
+        }
+
+        button:hover { opacity: 0.8; }
+
+        .btn-start    { background: var(--success); color: white; }
+        .btn-stop     { background: var(--highlight); color: white; }
+        .btn-muted    { background: var(--border); color: var(--text); }
+        .btn-primary  { background: var(--highlight); color: white; }
+        .btn-delete   { background: transparent; color: var(--text-muted);
+                        font-size: 0.75rem; padding: 4px 8px;
+                        border: 1px solid var(--border); }
+
+        /* ---- Add project form ---- */
+        .add-form {
+            display: flex;
+            gap: 8px;
+            margin-top: 12px;
+            align-items: center;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            background: var(--accent);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            color: var(--text);
+            padding: 8px 12px;
+            font-size: 0.9rem;
+            outline: none;
+        }
+
+        input[type="text"]:focus { border-color: var(--highlight); }
+
+        input[type="color"] {
+            width: 38px;
+            height: 36px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            background: none;
+            padding: 0;
+        }
+
+        /* ---- Session log table ---- */
+        .log-scroll {
+            max-height: 220px;
+            overflow-y: auto;
+        }
+
+        table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+
+        th {
+            color: var(--text-muted);
+            text-align: left;
+            padding: 4px 8px;
+            border-bottom: 1px solid var(--border);
+            font-weight: 500;
+        }
+
+        td {
+            padding: 7px 8px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        /* ---- Obsidian export ---- */
+        #obsidian-output {
+            background: var(--accent);
+            border-radius: 6px;
+            padding: 12px;
+            font-family: monospace;
+            font-size: 0.78rem;
+            white-space: pre;
+            overflow-x: auto;
+            margin-top: 12px;
+            display: none;
+            max-height: 220px;
+            overflow-y: auto;
+            color: #a8d8a8;         /* green tint for code-like feel */
+        }
+
+        /* ---- Status bar ---- */
+        #status {
+            text-align: center;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-bottom: 14px;
+        }
+
+        /* ---- Setup warning ---- */
+        #setup-warning {
+            background: #3d1e00;
+            border: 1px solid #e67e22;
+            border-radius: 8px;
+            padding: 14px;
+            margin-bottom: 16px;
+            font-size: 0.85rem;
+            line-height: 1.6;
+            display: none;
+        }
+
+        #setup-warning strong { color: #e67e22; }
+
+        /* ---- Totals rows ---- */
+        .total-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+
+        .total-bar-wrap {
+            flex: 1;
+            background: var(--border);
+            border-radius: 4px;
+            height: 6px;
+            overflow: hidden;
+        }
+
+        .total-bar {
+            height: 100%;
+            border-radius: 4px;
+            transition: width 0.4s ease;
+        }
+
+        .total-time {
+            font-family: monospace;
+            font-size: 0.9rem;
+            min-width: 55px;
+            text-align: right;
+        }
+
+    </style>
+</head>
+<body>
+
+<h1>⏱ Project Time Tracker</h1>
+<div class="date-display" id="date-display"></div>
+<div id="status">Connecting…</div>
+
+<!-- Setup warning — shown when Firebase config is still placeholder -->
+<div id="setup-warning">
+    <strong>⚠️ Firebase not configured yet.</strong><br>
+    Open the <code>index.html</code> file and replace the placeholder values in the
+    <code>FIREBASE_CONFIG</code> block near the top of the &lt;script&gt; section.<br>
+    See <strong>README.md</strong> in this folder for step-by-step instructions.
+    <br><br>
+    The app will still work locally on this device using browser storage (localStorage),
+    but data won't sync to your phone until Firebase is set up.
+</div>
+
+<!-- Active timer banner — hidden until a project is started -->
+<div id="active-banner">
+    <div class="banner-project" id="banner-name">—</div>
+    <div class="banner-elapsed" id="banner-elapsed">0:00:00</div>
+    <button class="btn-stop" onclick="stopTimer()" style="margin-top:6px">⏹ Stop</button>
+</div>
+
+<!-- Projects -->
+<div class="section">
+    <h2>Projects</h2>
+    <div id="projects-list"></div>
+    <div class="add-form">
+        <input type="color" id="new-color" value="#4a90d9" title="Pick a colour">
+        <input type="text" id="new-name" placeholder="New project name…">
+        <button class="btn-muted" onclick="addProject()">+ Add</button>
+    </div>
+</div>
+
+<!-- Today's totals -->
+<div class="section">
+    <h2>Today's Totals</h2>
+    <div id="totals-list"></div>
+</div>
+
+<!-- Session log -->
+<div class="section">
+    <h2>Session Log — Today</h2>
+    <div class="log-scroll">
+        <table>
+            <thead>
+                <tr>
+                    <th>Project</th>
+                    <th>Start</th>
+                    <th>End</th>
+                    <th>Duration</th>
+                </tr>
+            </thead>
+            <tbody id="log-body"></tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Obsidian export -->
+<div class="section">
+    <h2>Export to Obsidian</h2>
+    <p style="font-size:0.83rem; color:var(--text-muted); margin-bottom:12px">
+        Generates a markdown table you can paste into your daily note.
+    </p>
+    <button class="btn-primary" onclick="generateSummary()">📋 Generate Markdown</button>
+    <button class="btn-muted" onclick="copySummary()" style="margin-left:8px">Copy</button>
+    <div id="obsidian-output"></div>
+</div>
+
+
+<script>
+/*
+================================================================
+HOW THIS APP WORKS — A PLAIN-ENGLISH OVERVIEW
+================================================================
+
+The app has three main concerns:
+
+1. PROJECTS — a list of named, coloured projects you create.
+   Stored permanently in Firebase so they survive page reloads.
+
+2. SESSIONS — each time you press Start then Stop, that creates
+   a "session" with a start time, end time, and duration.
+   Sessions are saved to Firebase tagged with today's date.
+
+3. UI — the visible page. Rebuilt from scratch whenever the
+   underlying data changes.
+
+Data flow:
+  User action (e.g. Start) → updates Firebase
+  Firebase change → app listens via onSnapshot → re-renders UI
+
+This means if you open the app on your phone AND your desktop
+at the same time, both will update instantly when you press
+Start or Stop on either device.
+================================================================
+*/
+
+
+// ================================================================
+// CONFIGURATION — YOU MUST EDIT THIS SECTION
+// ================================================================
+// Go to console.firebase.google.com → create a project →
+// add a web app → copy the firebaseConfig snippet here.
+// See README.md for step-by-step screenshots.
+// ================================================================
+
+const FIREBASE_CONFIG = {
+    apiKey:            "AIzaSyCQL6GdxNbCgnuAbo814wj1MQmjQ9T5I4w",
+    authDomain:        "project-time-tracker-9f443.firebaseapp.com",
+    projectId:         "project-time-tracker-9f443",
+    storageBucket:     "project-time-tracker-9f443.firebasestorage.app",
+    messagingSenderId: "424378502507",
+    appId:             "1:424378502507:web:5234ff0c80d25cf473902e"
+};
+
+// ================================================================
+// USER ID
+// ================================================================
+// Change this to any unique string — it's like a personal
+// namespace in the database so your data stays separate.
+// Example: "paul_miller_tracker"
+// Keep this the same on all your devices.
+// ================================================================
+
+const USER_ID = "psm_user_001";  // ← change this
+
+
+// ================================================================
+// APP STATE — variables that hold the current situation
+// ================================================================
+
+let db;               // the Firebase database connection
+let projects  = {};   // { projectId: { name, color } }
+let sessions  = [];   // completed sessions for today
+let activeSession = null;   // the currently running session (null = none running)
+let timerInterval = null;   // reference to the repeating 1-second clock
+let isOnline = false; // whether Firebase connected successfully
+
+
+// ================================================================
+// STARTUP — runs once when the page loads
+// ================================================================
+
+function init() {
+    // Show today's date in the header
+    updateDateDisplay();
+
+    // Check if the user has filled in their Firebase config yet
+    if (FIREBASE_CONFIG.apiKey === "REPLACE_ME") {
+        // Show the warning and run in offline (localStorage) mode
+        document.getElementById('setup-warning').style.display = 'block';
+        document.getElementById('status').textContent = 'Offline mode (Firebase not configured)';
+        loadFromLocalStorage();
+        return;
+    }
+
+    // Connect to Firebase
+    try {
+        firebase.initializeApp(FIREBASE_CONFIG);
+        db = firebase.firestore();
+        isOnline = true;
+        document.getElementById('status').textContent = 'Connected to Firebase ✓';
+
+        // Load data and start listening for real-time changes
+        listenForProjects();
+        listenForTodaySessions();
+
+    } catch (err) {
+        document.getElementById('status').textContent = 'Firebase error — running offline';
+        console.error('Firebase init failed:', err);
+        loadFromLocalStorage();
+    }
+}
+
+
+// ================================================================
+// DATE AND TIME HELPERS
+// ================================================================
+
+// Returns today's date as "YYYY-MM-DD", e.g. "2026-03-05"
+// Used to tag sessions with the day they belong to
+function todayKey() {
+    return new Date().toISOString().slice(0, 10);
+}
+
+// Update the date shown under the title
+function updateDateDisplay() {
+    const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+    document.getElementById('date-display').textContent =
+        new Date().toLocaleDateString('en-US', options);
+}
+
+// Convert raw seconds into "H:MM:SS" — used for the live timer
+// Example: 3661 seconds → "1:01:01"
+function fmtHMS(seconds) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = seconds % 60;
+    return `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+}
+
+// Convert raw seconds into "Xh Ym" — used for totals
+// Example: 3661 → "1h 1m"
+function fmtHM(seconds) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    if (h === 0) return `${m}m`;
+    if (m === 0) return `${h}h`;
+    return `${h}h ${m}m`;
+}
+
+// Format a Date object as "9:00 AM" or "2:45 PM"
+function fmtTime(date) {
+    return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
+
+// ================================================================
+// PROJECTS
+// ================================================================
+
+// Listen for changes to the projects list in Firebase.
+// onSnapshot is a "live listener" — it fires immediately with
+// the current data, and again any time the data changes.
+function listenForProjects() {
+    db.collection('users').doc(USER_ID).collection('projects')
+        .orderBy('createdAt')
+        .onSnapshot(snapshot => {
+            projects = {};
+            snapshot.forEach(doc => {
+                projects[doc.id] = doc.data();
+            });
+            renderProjects();
+            renderTotals();
+        });
+}
+
+// Add a new project when the user clicks "+ Add"
+function addProject() {
+    const nameEl  = document.getElementById('new-name');
+    const colorEl = document.getElementById('new-color');
+    const name = nameEl.value.trim();
+    if (!name) return;  // ignore empty input
+
+    if (!isOnline) {
+        // Offline mode — store locally
+        const id = 'proj_' + Date.now();
+        projects[id] = { name, color: colorEl.value };
+        saveToLocalStorage();
+        renderProjects();
+        renderTotals();
+    } else {
+        // Online — add to Firebase (the onSnapshot listener will update the UI)
+        db.collection('users').doc(USER_ID).collection('projects').add({
+            name,
+            color: colorEl.value,
+            createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+    }
+
+    nameEl.value = '';  // clear the input
+}
+
+// Delete a project
+function deleteProject(id) {
+    if (!confirm('Delete this project? Existing sessions in the log are kept.')) return;
+
+    if (!isOnline) {
+        delete projects[id];
+        saveToLocalStorage();
+        renderProjects();
+    } else {
+        db.collection('users').doc(USER_ID).collection('projects').doc(id).delete();
+    }
+}
+
+// Rebuild the projects list in the UI
+function renderProjects() {
+    const container = document.getElementById('projects-list');
+    container.innerHTML = '';
+
+    // Calculate today's totals to show on each card
+    const totals = getTotalsMap();
+
+    // One card per project
+    Object.entries(projects).forEach(([id, proj]) => {
+        const isActive = activeSession && activeSession.projectId === id;
+        const todayTime = totals[id] || 0;
+
+        const card = document.createElement('div');
+        card.className = 'project-card' + (isActive ? ' is-active' : '');
+        card.innerHTML = `
+            <div class="color-dot" style="background:${proj.color}"></div>
+            <span class="project-label">${proj.name}</span>
+            <span class="project-today">${fmtHM(todayTime)}</span>
+            ${isActive
+                ? `<button class="btn-stop"  onclick="stopTimer()">⏹ Stop</button>`
+                : `<button class="btn-start" onclick="startTimer('${id}','${proj.name}','${proj.color}')">▶ Start</button>`
+            }
+            <button class="btn-delete" onclick="deleteProject('${id}')">✕</button>
+        `;
+        container.appendChild(card);
+    });
+}
+
+
+// ================================================================
+// TIMER
+// ================================================================
+
+// Start timing a project.
+// If another project is already running, stop it first.
+function startTimer(projectId, projectName, projectColor) {
+    if (activeSession) stopTimer();   // stop previous project
+
+    activeSession = {
+        projectId,
+        projectName,
+        projectColor,
+        startTime: new Date()
+    };
+
+    // Show the red banner at the top
+    document.getElementById('active-banner').style.display = 'block';
+    document.getElementById('banner-name').textContent = projectName;
+
+    // Start the live clock — runs every 1000 milliseconds (1 second)
+    timerInterval = setInterval(tickTimer, 1000);
+    tickTimer();  // update immediately so it doesn't wait 1 second
+
+    renderProjects();  // re-render so this project shows a Stop button
+}
+
+// Called every second to update the elapsed time display
+function tickTimer() {
+    if (!activeSession) return;
+    const elapsed = Math.round((new Date() - activeSession.startTime) / 1000);
+    document.getElementById('banner-elapsed').textContent = fmtHMS(elapsed);
+}
+
+// Stop the current timer and record the session
+function stopTimer() {
+    if (!activeSession) return;
+
+    const endTime = new Date();
+    const duration = Math.round((endTime - activeSession.startTime) / 1000);
+
+    // Only save sessions longer than 10 seconds (avoid accidental taps)
+    if (duration >= 10) {
+        const session = {
+            projectId:   activeSession.projectId,
+            projectName: activeSession.projectName,
+            projectColor: activeSession.projectColor,
+            startTime:   activeSession.startTime.toISOString(),
+            endTime:     endTime.toISOString(),
+            duration,           // in seconds
+            date:        todayKey()
+        };
+        saveSession(session);
+    }
+
+    // Clean up
+    activeSession = null;
+    clearInterval(timerInterval);
+    timerInterval = null;
+    document.getElementById('active-banner').style.display = 'none';
+
+    renderProjects();
+}
+
+
+// ================================================================
+// SESSIONS
+// ================================================================
+
+// Save a completed session to Firebase (or localStorage)
+function saveSession(session) {
+    if (!isOnline) {
+        sessions.push(session);
+        saveToLocalStorage();
+        renderSessionLog();
+        renderTotals();
+    } else {
+        db.collection('users').doc(USER_ID).collection('sessions').add(session);
+        // The onSnapshot listener will pick up the new record and refresh the UI
+    }
+}
+
+// Listen for today's sessions in Firebase
+function listenForTodaySessions() {
+    db.collection('users').doc(USER_ID).collection('sessions')
+        .where('date', '==', todayKey())
+        .orderBy('startTime')
+        .onSnapshot(snapshot => {
+            sessions = [];
+            snapshot.forEach(doc => sessions.push(doc.data()));
+            renderSessionLog();
+            renderTotals();
+            renderProjects();  // update the per-project totals on the cards
+        });
+}
+
+
+// ================================================================
+// RENDERING — rebuild visible UI from current state
+// ================================================================
+
+// Render the session log table
+function renderSessionLog() {
+    const tbody = document.getElementById('log-body');
+    tbody.innerHTML = '';
+
+    if (sessions.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" style="color:var(--text-muted);
+            text-align:center; padding:14px">No sessions recorded yet today</td></tr>`;
+        return;
+    }
+
+    sessions.forEach(s => {
+        const start = new Date(s.startTime);
+        const end   = new Date(s.endTime);
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>
+                <span style="display:inline-block;width:8px;height:8px;border-radius:50%;
+                             background:${s.projectColor||'#888'};margin-right:6px"></span>
+                ${s.projectName}
+            </td>
+            <td>${fmtTime(start)}</td>
+            <td>${fmtTime(end)}</td>
+            <td>${fmtHM(s.duration)}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+// Build a { projectId: totalSeconds } map from today's sessions
+function getTotalsMap() {
+    const totals = {};
+    sessions.forEach(s => {
+        totals[s.projectId] = (totals[s.projectId] || 0) + s.duration;
+    });
+    return totals;
+}
+
+// Render the Today's Totals section with coloured progress bars
+function renderTotals() {
+    const container = document.getElementById('totals-list');
+    const totals = getTotalsMap();
+
+    if (Object.keys(totals).length === 0) {
+        container.innerHTML = `<p style="color:var(--text-muted);font-size:0.85rem">
+            No time logged yet today.</p>`;
+        return;
+    }
+
+    // Find the longest session so we can scale the bars
+    const maxSeconds = Math.max(...Object.values(totals));
+
+    // Sort by most time first
+    const sorted = Object.entries(totals).sort((a, b) => b[1] - a[1]);
+
+    container.innerHTML = sorted.map(([projectId, seconds]) => {
+        const proj = projects[projectId] || { name: 'Unknown', color: '#888' };
+        const pct  = Math.round((seconds / maxSeconds) * 100);
+        return `
+            <div class="total-row">
+                <div class="color-dot" style="background:${proj.color}"></div>
+                <span style="min-width:120px;font-size:0.9rem">${proj.name}</span>
+                <div class="total-bar-wrap">
+                    <div class="total-bar" style="width:${pct}%;background:${proj.color}"></div>
+                </div>
+                <span class="total-time">${fmtHM(seconds)}</span>
+            </div>
+        `;
+    }).join('');
+}
+
+
+// ================================================================
+// OBSIDIAN EXPORT
+// ================================================================
+
+// Generate a markdown summary of today's sessions
+function generateSummary() {
+    const dateStr = todayKey();
+    const totals  = getTotalsMap();
+    const grandTotal = Object.values(totals).reduce((a, b) => a + b, 0);
+
+    if (grandTotal === 0) {
+        alert('No sessions recorded yet today.');
+        return;
+    }
+
+    // Build the markdown string
+    // The backtick (`) strings are "template literals" — they let us
+    // embed variables using ${...} syntax
+    let md = `## ⏱ Time Tracking — ${dateStr}\n\n`;
+    md += `| Project | Time |\n`;
+    md += `|---------|------|\n`;
+
+    Object.entries(totals)
+        .sort((a, b) => b[1] - a[1])
+        .forEach(([id, secs]) => {
+            const name = projects[id]?.name || 'Unknown';
+            md += `| ${name} | ${fmtHM(secs)} |\n`;
+        });
+
+    md += `| **Total** | **${fmtHM(grandTotal)}** |\n\n`;
+
+    md += `### Sessions\n\n`;
+    sessions.forEach(s => {
+        const start = fmtTime(new Date(s.startTime));
+        const end   = fmtTime(new Date(s.endTime));
+        md += `- **${s.projectName}** ${start} → ${end} (${fmtHM(s.duration)})\n`;
+    });
+
+    const el = document.getElementById('obsidian-output');
+    el.style.display = 'block';
+    el.textContent = md;
+}
+
+// Copy the generated summary to the clipboard
+function copySummary() {
+    const el = document.getElementById('obsidian-output');
+    if (!el.textContent) { generateSummary(); }
+
+    navigator.clipboard.writeText(el.textContent)
+        .then(() => alert('Copied! Paste into your Obsidian daily note.'))
+        .catch(() => alert('Copy failed — please select the text and copy manually.'));
+}
+
+
+// ================================================================
+// OFFLINE FALLBACK — localStorage
+// ================================================================
+// localStorage is built into every browser. It stores data as
+// text on that specific device. It does NOT sync across devices —
+// that's what Firebase is for.
+
+function saveToLocalStorage() {
+    localStorage.setItem('ptt_projects', JSON.stringify(projects));
+    localStorage.setItem('ptt_sessions_' + todayKey(), JSON.stringify(sessions));
+}
+
+function loadFromLocalStorage() {
+    const p = localStorage.getItem('ptt_projects');
+    const s = localStorage.getItem('ptt_sessions_' + todayKey());
+    if (p) projects = JSON.parse(p);
+    if (s) sessions = JSON.parse(s);
+    renderProjects();
+    renderSessionLog();
+    renderTotals();
+}
+
+
+// ================================================================
+// STARTUP
+// ================================================================
+// DOMContentLoaded fires when the HTML is fully parsed.
+// We wait for this before running init() to make sure all the
+// HTML elements exist before JavaScript tries to find them.
+
+document.addEventListener('DOMContentLoaded', () => {
+    init();
+
+    // Allow pressing Enter in the project name field
+    document.getElementById('new-name').addEventListener('keydown', e => {
+        if (e.key === 'Enter') addProject();
+    });
+});
+</script>
+</body>
+</html>
